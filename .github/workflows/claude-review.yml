@@ -1,0 +1,51 @@
+name: Claude review
+
+# Reviews every pull request with Claude Code on the Max subscription
+# (secret CLAUDE_CODE_OAUTH_TOKEN, from `claude setup-token`, valid one year).
+# Needs the Claude GitHub App installed on this repo: https://github.com/apps/claude
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            Review this pull request. Read the diff with `gh pr diff` and the
+            description with `gh pr view`; read surrounding files in the
+            checkout when you need context. Follow CLAUDE.md if the repo has one.
+
+            Report only what matters: bugs, wrong results, broken behaviour,
+            security problems, data loss, and clear violations of the repo's
+            own rules. No style remarks, no praise, no guesses you have not
+            checked against the code.
+
+            For each finding, post an inline comment on the exact line with
+            `mcp__github_inline_comment__create_inline_comment`: what is wrong,
+            a concrete case that triggers it, and the fix.
+
+            Then post exactly one summary with `gh pr comment`: one line per
+            finding, or "No problems found." when there are none.
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),Read,Grep,Glob"
